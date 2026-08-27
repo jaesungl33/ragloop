@@ -4,7 +4,8 @@
 # points Claude at the diff and posts findings. It does not run evals, edit
 # files, or push commits.
 #
-# Deploy: set repository secret ANTHROPIC_API_KEY. Fork PRs are skipped
+# Deploy: set repository secret ANTHROPIC_API_KEY. Comments use
+# GITHUB_TOKEN (no Claude GitHub App required). Fork PRs are skipped
 # (GitHub withholds secrets). Bot PRs are skipped (no review spam).
 # Each PR gets one sticky comment, updated on new commits.
 
@@ -53,6 +54,7 @@ jobs:
         if: steps.auth.outputs.configured == 'true'
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
           use_sticky_comment: true
           include_fix_links: false
           prompt: |
