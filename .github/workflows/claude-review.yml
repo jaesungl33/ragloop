@@ -52,6 +52,9 @@ jobs:
 
       - uses: anthropics/claude-code-action@v1
         if: steps.auth.outputs.configured == 'true'
+        # The deliverable is the PR comment. Max-turns after a successful
+        # post is not a review failure (large first diffs hit this).
+        continue-on-error: true
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
@@ -64,7 +67,7 @@ jobs:
             Do this in order, then stop:
             1. Read CLAUDE.md (review policy).
             2. Run `gh pr diff ${{ github.event.pull_request.number }}` once.
-            3. Post exactly one comment:
+            3. Post exactly one comment, then stop immediately:
                `gh pr comment ${{ github.event.pull_request.number }} --body "..."`
 
             Flag only:
