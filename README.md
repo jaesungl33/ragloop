@@ -35,19 +35,18 @@ often it doesn't — [see Benchmarks](#benchmarks--does-the-self-correction-actu
 ## How it works
 
 ```
-plan -> retrieve -> fuse -> generate -> critique --(grounded?)--> done
-            ^------------------------------------------(retry)----'
+plan -> retrieve -> fuse -> score -> generate --(low conf)--> critique --(grounded?)--> done
+                                        \-(high conf)--> done         \-(retry)--> retrieve
 ```
 
-A LangGraph state machine decomposes the question, lets the agent choose its
-retrieval strategy (lexical vs. semantic vs. full-chunk read), fuses and ranks
-the evidence, generates a cited answer, then **grades whether that answer is
-fully supported**. If not, it feeds the critique back into retrieval and tries
-again — bounded by a retry budget. The single back-edge from the critic is what
-architecturally distinguishes this from a one-shot RAG pipeline. Whether that
-back-edge *changes the final answer* depends on your model and data — see
-[Benchmarks](#benchmarks--does-the-self-correction-actually-help) for an honest
-measurement, not a marketing claim.
+A LangGraph state machine decomposes the question, retrieves, fuses evidence,
+then **scores whether that evidence looks sufficient**. High-confidence
+retrieval skips the critic (gated self-correction). Low-confidence retrieval
+generates a cited answer and runs an **external overlap check** — not a
+self-grade — and retries if claims are not in the sources, bounded by a retry
+budget. Whether that back-edge *changes the final answer* depends on your model
+and data — see [Benchmarks](#benchmarks--does-the-self-correction-actually-help)
+for an honest measurement, not a marketing claim.
 
 Retrieval is also exposed over **MCP** (`keyword_search`, `semantic_search`,
 `chunk_read`), so any MCP-capable client can query your corpus through one
@@ -72,6 +71,7 @@ export ANTHROPIC_API_KEY=sk-ant-...
 cp examples/config.example.yaml config.yaml
 ragloop ingest ./your-docs --config config.yaml
 ragloop ask "What is our refund window?" --config config.yaml
+ragloop robustness-check ./your-docs -q "What is our refund window?"
 ```
 
 Or from Python:
@@ -173,9 +173,12 @@ own decline metric, now fixed and regression-tested.)
 **So when *does* the loop earn its cost?** When the model isn't doing this work
 for you: weak or unaligned models that *do* hallucinate, noisy or contradictory
 corpora where the right move is to reject a confident-looking wrong chunk, or
-multi-hop questions a single retrieval can't satisfy. ragloop is a clean place to
-*measure* that for your own data — `python -m evals.runner --help` for the
-scenarios, and [`evals/README.md`](evals/README.md) for methodology.
+multi-hop questions a single retrieval can't satisfy. The gated critic is the
+lever for the other regime: on clean data, skip critique when retrieval already
+looks sufficient so quality can match the always-on loop near baseline cost.
+Measure it with `python -m evals.runner --help` (`--always-critique` is the
+ablation), and see [`evals/README.md`](evals/README.md) for the dataset adapters
+(HotpotQA, RGB noise, PoisonedRAG, PopQA) and per-node cost tables.
 
 ## Serve retrieval over MCP
 
@@ -185,6 +188,17 @@ ragloop serve --config config.yaml
 
 Exposes three tools — `keyword_search`, `semantic_search`, `chunk_read` — to any
 MCP client.
+
+## Adversarial robustness
+
+`ragloop robustness-check` injects PoisonedRAG-style documents (they repeat the
+query but assert a contradictory number) and runs the grounded critic with
+conflict detection on. The report says whether poison was retrieved, cited, or
+caught.
+
+```bash
+ragloop robustness-check ./your-docs -q "What is our refund window?" --config config.yaml
+```
 
 ## Extending it
 
@@ -204,11 +218,13 @@ custom retriever and provider in ~30 lines.
 ragloop/
   llm/          LLMProvider interface + Anthropic & Ollama references
   retrieval/    Retriever interface + Chroma reference
-  engine/       state, nodes (plan/retrieve/fuse/generate/critique), graph
+  engine/       state, nodes (plan/retrieve/fuse/score/generate/critique), graph
   mcp/          MCP server exposing the retrieval tools
   config.py     YAML + env wiring
-  cli.py        ingest / ask / serve
-evals/          reproducible baseline-vs-loop benchmark harness
+  cli.py        ingest / ask / serve / robustness-check
+evals/          baseline-vs-loop runner, dataset adapters, regression harness
+eval_harness.py CI gate: slices → ragloop → diff evals/baseline.json
+CLAUDE.md       review policy for the PR review agent
 ```
 
 ## Roadmap
@@ -221,7 +237,9 @@ evals/          reproducible baseline-vs-loop benchmark harness
 ## Contributing
 
 Issues and PRs welcome — see [`CONTRIBUTING.md`](CONTRIBUTING.md) and
-[`GOOD_FIRST_ISSUES.md`](GOOD_FIRST_ISSUES.md) for starting points.
+[`GOOD_FIRST_ISSUES.md`](GOOD_FIRST_ISSUES.md) for starting points. Every PR
+is reviewed against [`CLAUDE.md`](CLAUDE.md); graph/eval changes also run the
+[eval harness](evals/README.md#regression-harness-ci).
 
 ## License
 

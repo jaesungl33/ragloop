@@ -1,0 +1,90 @@
+# Architecture review on every non-draft, same-repo PR.
+#
+# Official Claude Code Action (v1). Policy is CLAUDE.md — this workflow only
+# points Claude at the diff and posts findings. It does not run evals, edit
+# files, or push commits.
+#
+# Deploy: set repository secret ANTHROPIC_API_KEY. Fork PRs are skipped
+# (GitHub withholds secrets). Bot PRs are skipped (no review spam).
+# Each PR gets one sticky comment, updated on new commits.
+
+name: Architecture review
+
+on:
+  pull_request:
+    types: [opened, synchronize, ready_for_review, reopened]
+
+concurrency:
+  group: architecture-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  review:
+    if: |
+      github.event.pull_request.draft == false &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]' &&
+      github.actor != 'renovate[bot]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - name: Require Anthropic secret
+        id: auth
+        env:
+          KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "$KEY" ]; then
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::ANTHROPIC_API_KEY is not set; skipping architecture review."
+          else
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.auth.outputs.configured == 'true'
+        with:
+          fetch-depth: 1
+
+      - uses: anthropics/claude-code-action@v1
+        if: steps.auth.outputs.configured == 'true'
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          use_sticky_comment: true
+          include_fix_links: false
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+
+            Read CLAUDE.md first. It is the review policy.
+
+            Review only the PR diff against that policy. Flag:
+            - unbounded critique/retry loops (no max-iteration guard)
+            - new graph nodes without cost/latency instrumentation
+            - retrieval or HTTP clients with no timeout
+            - self-only critique (no external grounding check)
+            - engine importing a concrete LLM or retriever backend
+            - tests that need network or an API key
+
+            Use `gh pr diff` / `gh pr view`. Do not run eval_harness.py.
+
+            Post one sticky summary with `gh pr comment`.
+            For a specific line, use mcp__github_inline_comment__create_inline_comment
+            (omit confirmed so probe comments are filtered).
+
+            If nothing is flagged, the sticky comment is exactly:
+            Architecture review: no CLAUDE.md invariant breaks.
+
+            Comment format when there are findings:
+            ## Architecture review
+            ### Blockers
+            - `path:line` — invariant and why this breaks it
+            ### Follow-ups
+            - optional, only if a real risk remains after merge
+          claude_args: |
+            --max-turns 8
+            --allowedTools "Read,Grep,Glob,mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --append-system-prompt "You are a senior engineer. Reviews are factual and terse. No jokes, slang, emojis, praise, or filler. Flag only CLAUDE.md invariant breaks. Do not edit files or push commits."

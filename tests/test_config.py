@@ -16,6 +16,8 @@ def test_defaults():
     assert c.top_k == 5
     assert c.max_attempts == 2
     assert c.critic_fail_closed is False
+    assert c.confidence_threshold == 0.5
+    assert c.robustness_check is False
 
 
 def test_from_yaml_roundtrip(tmp_path):
@@ -25,6 +27,8 @@ def test_from_yaml_roundtrip(tmp_path):
         "top_k: 7\n"
         "max_attempts: 3\n"
         "critic_fail_closed: true\n"
+        "confidence_threshold: null\n"
+        "robustness_check: true\n"
         "llm:\n  model: llama3.2:3b\n"
     )
     c = Config.from_yaml(str(p))
@@ -32,6 +36,8 @@ def test_from_yaml_roundtrip(tmp_path):
     assert c.top_k == 7
     assert c.max_attempts == 3
     assert c.critic_fail_closed is True
+    assert c.confidence_threshold is None
+    assert c.robustness_check is True
     assert c.llm["model"] == "llama3.2:3b"
 
 

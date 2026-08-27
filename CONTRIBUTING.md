@@ -45,6 +45,16 @@ The most useful contributions are new reference backends:
 - New backends keep the existing interface unchanged.
 - Public functions have a short docstring; comments explain *why*, not *what*.
 - One focused change per PR. Link the issue it addresses.
+- Engine / eval changes: `python eval_harness.py --offline --compare evals/baseline.json`
+  stays green (or you refresh `evals/baseline.json` with `--write-baseline` and
+  explain the cost/quality delta in the PR).
+
+PRs get two separate jobs, on purpose: **review** (architecture against
+`CLAUDE.md`, `.github/workflows/claude-review.yml`) is not **eval**
+(Hit@K / cost vs `evals/baseline.json`). Both use
+`anthropics/claude-code-action@v1` and the `ANTHROPIC_API_KEY` repo secret.
+Each posts one sticky comment, updated on new commits — not a new thread
+per push. The eval *gate* is the Python script; Claude only summarizes.
 
 ## Reporting bugs and proposing features
 

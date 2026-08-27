@@ -25,5 +25,6 @@ retriever:
 
 top_k: 5
 max_attempts: 2          # self-correction retries before returning best effort
-critic_fail_closed: false # true = treat an unparseable grade as NOT grounded
-                          # (safer for high-stakes use; false accepts and moves on)
+critic_fail_closed: false # true = reject answers that lack citations even if overlap is high
+confidence_threshold: 0.5 # skip critique/re-loop when retrieval looks sufficient; null = always critique
+robustness_check: false   # true = always critique and flag numeric conflicts across sources

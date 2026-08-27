@@ -25,6 +25,7 @@ config.yaml
 coverage.xml
 htmlcov/
 evals/results.json
+/results.json
 sample-docs/
 # asciinema recording source (regenerate from docs/demo.gif workflow)
 docs/demo.cast

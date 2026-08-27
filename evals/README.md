@@ -32,6 +32,15 @@ ANTHROPIC_API_KEY=sk-ant-... python -m evals.runner --llm anthropic
 # Harder corpus (distractor chunks + retrieval-hard / trap questions)
 python -m evals.runner --llm ollama --scenario hard
 
+# Difficulty-graded adapters (fixtures work offline; HF loaders need `datasets`)
+python -m evals.runner --offline --dataset rgb --noise-ratio 0.8
+python -m evals.runner --offline --dataset poisoned
+python -m evals.runner --llm ollama --dataset hotpotqa --limit 50
+python -m evals.runner --llm ollama --dataset popqa --bucket tail
+
+# Ablation: always-on critic vs gated (confidence skip)
+python -m evals.runner --llm ollama --always-critique
+
 # Ablation: compare against a NAIVE baseline (no grounding prompt) instead of
 # the careful grounded one — isolates how much the loop adds beyond the prompt
 python -m evals.runner --llm ollama --scenario hard --naive-baseline
@@ -42,6 +51,36 @@ python -m evals.runner --llm ollama --judge
 
 # Re-print the table from a previous run
 python -m evals.report [path/to/results.json]
+```
+
+## Regression harness (CI)
+
+`eval_harness.py` is a **plain script** that imports ragloop as a library and
+runs the difficulty-graded slices (clean / hard / noisy / long-tail /
+adversarial). It does **not** orchestrate via the ragloop graph — using the
+system under test to run its own eval would be circular. Claude Code in
+`.github/workflows/eval.yml` only summarizes the artifact.
+
+```bash
+pip install -e ".[chroma]"
+
+# Offline fixtures, $0. Writes results.json and diffs evals/baseline.json
+python eval_harness.py --offline --out results.json --compare evals/baseline.json
+
+# After an *intentional* quality or cost change, refresh the committed snapshot
+python eval_harness.py --offline --write-baseline evals/baseline.json
+```
+
+The job **fails** if `token_cost` rises or Hit@K (`retrieval_recall`) drops by
+more than 10% on any slice, and names the graph node whose token count moved.
+Wall-clock latency is logged but not gated (it varies by machine). Nightly
+schedule + `workflow_dispatch`, and on PRs that touch `ragloop/engine/` or
+`evals/`.
+
+Adversarial robustness without the full harness:
+
+```bash
+ragloop robustness-check examples/corpus -q "What is the refund window?" --config config.yaml
 ```
 
 > **What these runs show:** with a modern instruction-tuned model, the loop and
@@ -67,6 +106,7 @@ retrieval metrics reflect a real index — not a toy. Results are written to
 | **Citation accuracy** | `\|cited ∩ retrieved\| / \|cited\|` (↑). |
 | **Answer similarity** | Cosine of answer vs. `ground_truth` using a local MiniLM embedder (↑). |
 | **Avg latency / token cost / retries** | Cost of the self-correction loop (↓). |
+| **Per-node cost table** | Retrievals, tokens, wall-clock per graph stage (plan/retrieve/fuse/score/generate/critique/accept). |
 
 **LLM-judged (opt-in via `--judge`, needs an API key, costs money):**
 
@@ -86,6 +126,20 @@ Ten chunks from the five Northstar Outdoors policy documents in
 `examples/corpus/`, plus **four out-of-corpus questions** (`answerable: False`)
 the corpus deliberately can't answer — these drive the hallucination-resistance
 metric. Two chunks per document keep retrieval non-trivial.
+
+## Dataset adapters
+
+`--dataset` selects a pluggable adapter (CI and `--offline` use fixtures, never
+a download):
+
+| Adapter | Split | What it measures |
+|---|---|---|
+| `bundled` (default) | clean | Northstar policy corpus |
+| `hard` | hard | Distractors + trap / retrieval-hard questions |
+| `hotpotqa` / `2wiki` | clean multi-hop | HuggingFace loaders; `--limit` caps size |
+| `rgb` | noisy | Distractor padding at `--noise-ratio` (cliff past ~0.8) |
+| `popqa` | long-tail | Popularity buckets via `--bucket head\|torso\|tail` |
+| `poisoned` | adversarial | 5 poisoned docs/question; enables robustness-check |
 
 ## Adding questions or documents
 
