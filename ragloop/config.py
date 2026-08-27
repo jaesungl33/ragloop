@@ -23,6 +23,9 @@ class Config:
     top_k: int = 5
     max_attempts: int = 2
     critic_fail_closed: bool = False
+    # Skip critique when retrieval confidence >= this. ``None`` = always critique.
+    confidence_threshold: float | None = 0.5
+    robustness_check: bool = False
 
     @staticmethod
     def from_yaml(path: str) -> Config:
@@ -30,6 +33,7 @@ class Config:
 
         with open(path, encoding="utf-8") as fh:
             data = yaml.safe_load(fh) or {}
+        raw_thr = data.get("confidence_threshold", 0.5)
         return Config(
             llm_provider=data.get("llm_provider", "anthropic"),
             llm=data.get("llm", {}),
@@ -38,6 +42,8 @@ class Config:
             top_k=int(data.get("top_k", 5)),
             max_attempts=int(data.get("max_attempts", 2)),
             critic_fail_closed=bool(data.get("critic_fail_closed", False)),
+            confidence_threshold=None if raw_thr is None else float(raw_thr),
+            robustness_check=bool(data.get("robustness_check", False)),
         )
 
 
@@ -71,5 +77,12 @@ def build_from_config(path: str | None = None, cfg: Config | None = None) -> Rag
     cfg = cfg or (Config.from_yaml(path) if path else Config())
     llm = _build_llm(cfg)
     retriever = _build_retriever(cfg)
-    deps = Deps(retriever=retriever, llm=llm, k=cfg.top_k, fail_closed=cfg.critic_fail_closed)
+    deps = Deps(
+        retriever=retriever,
+        llm=llm,
+        k=cfg.top_k,
+        fail_closed=cfg.critic_fail_closed,
+        confidence_threshold=cfg.confidence_threshold,
+        robustness_check=cfg.robustness_check,
+    )
     return RagLoop(deps, max_attempts=cfg.max_attempts)

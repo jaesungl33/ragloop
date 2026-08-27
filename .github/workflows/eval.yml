@@ -1,0 +1,86 @@
+# Eval harness: difficulty-graded slices through ragloop, gated against
+# evals/baseline.json. The *measurement* is a plain Python script that imports
+# ragloop as a library — we do not orchestrate this with the ragloop graph
+# (that would be circular). Claude Code only summarizes the artifact.
+#
+# Nightly + on-demand always. PRs that touch the engine or evals also run it
+# so graph changes get clean/noisy/adversarial/long-tail coverage automatically.
+
+name: Eval harness
+
+on:
+  schedule:
+    - cron: "0 6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "ragloop/engine/**"
+      - "evals/**"
+      - "eval_harness.py"
+      - ".github/workflows/eval.yml"
+
+concurrency:
+  group: eval-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  eval:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      pull-requests: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e ".[chroma]"
+
+      - name: Run eval harness
+        id: harness
+        run: python eval_harness.py --offline --out results.json --compare evals/baseline.json
+
+      - name: Upload results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: |
+            results.json
+            evals/baseline.json
+
+      - name: Claude summarize drift
+        # Reporter, not the gate. Missing key or a non-PR event is a no-op.
+        if: always() && github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: anthropics/claude-code-action@v1
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          use_sticky_comment: true
+          include_fix_links: false
+          prompt: |
+            REPO: ${{ github.repository }}
+            PR NUMBER: ${{ github.event.pull_request.number }}
+            Harness conclusion: ${{ steps.harness.conclusion }}
+
+            Read results.json and evals/baseline.json.
+            If token_cost rose or Hit@K dropped by more than 10% on any
+            dataset, name the node and dataset. Otherwise report Hit@K and
+            token_cost vs baseline per dataset, one line each.
+
+            Do not re-run the harness. Do not edit files.
+            Post one sticky summary with `gh pr comment`.
+            No jokes, slang, emojis, or filler.
+          claude_args: |
+            --max-turns 6
+            --allowedTools "Read,Bash(gh pr comment:*)"
+            --append-system-prompt "Factual eval summary only. No jokes, slang, emojis, or praise."

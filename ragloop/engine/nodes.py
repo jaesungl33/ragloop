@@ -1,4 +1,4 @@
-"""The five nodes of the agentic loop.
+"""The nodes of the agentic loop.
 
 Each node is a plain function of (state, deps) -> partial state update. Keeping
 them free of framework glue makes them unit-testable in isolation and easy to
@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import json
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 from ..llm.base import LLMProvider
 from ..retrieval.base import Document, Retriever
+from .confidence import retrieval_confidence
+from .grounding import check_grounding
 from .state import GraphState
+from .trace import Tracer
 
 log = logging.getLogger("ragloop.engine")
 
@@ -24,10 +27,17 @@ class Deps:
     retriever: Retriever
     llm: LLMProvider
     k: int = 5
-    # When the critic's grade can't be parsed: fail open (accept, grounded=True)
-    # or fail closed (reject, grounded=False -> retry / honest failure). Open is
-    # the friendlier default; closed is the safer choice for high-stakes use.
+    # When overlap is strong but citations are missing: fail open (accept) or
+    # fail closed (reject → retry / honest failure). Open is the friendlier
+    # default; closed is the safer choice for high-stakes use.
     fail_closed: bool = False
+    # Skip critique/re-loop when retrieval_confidence >= this. None = always
+    # run the critic (the old behaviour; useful for ablations and retry tests).
+    confidence_threshold: float | None = 0.5
+    # Always run the critic and flag numeric disagreements across sources
+    # (PoisonedRAG-style robustness). Disables confidence gating.
+    robustness_check: bool = False
+    tracer: Tracer = field(default_factory=Tracer)
 
 
 def _parse_json(text: str, default: Any) -> Any:
@@ -115,6 +125,17 @@ def fuse(state: GraphState, deps: Deps) -> dict[str, Any]:
     return {"retrieved": kept}
 
 
+def score(state: GraphState, deps: Deps) -> dict[str, Any]:
+    """Cheap evidence-sufficiency check that gates the critique/re-loop."""
+    conf = retrieval_confidence(state["query"], state.get("retrieved", []), k=deps.k)
+    threshold = deps.confidence_threshold
+    skip = False
+    if threshold is not None and not deps.robustness_check:
+        skip = conf >= threshold and state.get("attempts", 0) == 0
+    log.debug("score: confidence=%.3f skip_critique=%s", conf, skip)
+    return {"retrieval_confidence": conf, "skip_critique": skip}
+
+
 def generate(state: GraphState, deps: Deps) -> dict[str, Any]:
     context_blocks = []
     for d in state.get("retrieved", []):
@@ -127,34 +148,40 @@ def generate(state: GraphState, deps: Deps) -> dict[str, Any]:
     )
     prompt = f"Sources:\n{context}\n\nQuestion: {state['query']}"
     answer = deps.llm.complete(system, prompt)
-    return {"answer": answer}
+    return {"answer": answer, "attempts": state.get("attempts", 0) + 1}
+
+
+def accept(state: GraphState, deps: Deps) -> dict[str, Any]:
+    """High-confidence path: skip critique. ``deps`` kept so the signature matches siblings."""
+    del deps
+    conf = state.get("retrieval_confidence", 0.0)
+    return {
+        "grade": {
+            "grounded": True,
+            "reason": f"high retrieval confidence ({conf:.2f}); critique skipped",
+            "skipped": True,
+            "method": "gated",
+        }
+    }
 
 
 def critique(state: GraphState, deps: Deps) -> dict[str, Any]:
-    context = "\n\n".join(
-        f"[source:{d['id']}] {d['text']}" for d in state.get("retrieved", [])
+    """External overlap / conflict check — not a self-grade."""
+    grade = check_grounding(
+        state.get("answer", ""),
+        state.get("retrieved", []),
+        fail_closed=deps.fail_closed,
+        detect_conflict=deps.robustness_check,
     )
-    system = (
-        "You grade whether an answer is fully grounded in the given sources. "
-        'Respond ONLY with JSON: {"grounded": true|false, "reason": "<short>"}. '
-        "Mark grounded=false if any claim lacks support or a citation is wrong."
-    )
-    prompt = (
-        f"Sources:\n{context}\n\nQuestion: {state['query']}\n\nAnswer:\n{state.get('answer', '')}"
-    )
-    raw = deps.llm.complete(system, prompt)
-    # On an unparseable grade, honor the configured failure mode.
-    default_grade = (
-        {"grounded": False, "reason": "could not parse grade; failing closed"}
-        if deps.fail_closed
-        else {"grounded": True, "reason": "could not parse grade; accepted"}
-    )
-    grade = _parse_json(raw, default=default_grade)
-    attempts = state.get("attempts", 0) + 1
     feedback = "" if grade.get("grounded") else grade.get("reason", "answer not grounded")
     log.debug("critique: grounded=%s attempt=%d reason=%r",
-              grade.get("grounded"), attempts, grade.get("reason"))
-    return {"grade": grade, "attempts": attempts, "feedback": feedback}
+              grade.get("grounded"), state.get("attempts", 0), grade.get("reason"))
+    return {"grade": grade, "feedback": feedback}
+
+
+def route_after_generate(state: GraphState) -> str:
+    """Conditional edge: skip the critic when retrieval already looks sufficient."""
+    return "accept" if state.get("skip_critique") else "critique"
 
 
 def route_after_critic(state: GraphState) -> str:

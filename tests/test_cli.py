@@ -23,3 +23,8 @@ def test_cli_ingest_indexes_files(tmp_path, capsys):
 def test_cli_requires_subcommand():
     with pytest.raises(SystemExit):
         main([])
+
+
+def test_cli_robustness_check_requires_question():
+    with pytest.raises(SystemExit):
+        main(["robustness-check", "/tmp"])

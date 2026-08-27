@@ -40,10 +40,14 @@ class BaselineRAG:
 
     def ask(self, query: str) -> dict:
         t0 = time.perf_counter()
+        t_r = time.perf_counter()
         docs = self.retriever.semantic_search(query, k=self.k)
+        retrieve_s = time.perf_counter() - t_r
         context = "\n\n".join(f"[source:{d.id}] {d.text}" for d in docs)
         prompt = f"Sources:\n{context}\n\nQuestion: {query}"
+        t_g = time.perf_counter()
         answer = self.llm.complete(self._SYSTEM, prompt)
+        generate_s = time.perf_counter() - t_g
         latency = time.perf_counter() - t0
         return {
             "answer": answer,
@@ -52,6 +56,21 @@ class BaselineRAG:
             "latency_s": latency,
             "retries": 0,
             "attempts": 1,
+            "trace": {
+                "nodes": {
+                    "retrieve": {
+                        "name": "retrieve", "calls": 1, "latency_s": retrieve_s,
+                        "llm_calls": 0, "tokens": 0, "retrievals": 1,
+                    },
+                    "generate": {
+                        "name": "generate", "calls": 1, "latency_s": generate_s,
+                        "llm_calls": 1, "tokens": 0, "retrievals": 0,
+                    },
+                },
+                "total_latency_s": latency,
+                "total_llm_calls": 1,
+                "retrieval_count": 1,
+            },
         }
 
 

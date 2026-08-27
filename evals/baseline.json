@@ -1,0 +1,318 @@
+{
+  "mode": "offline",
+  "model": null,
+  "datasets": {
+    "bundled": {
+      "n": 14,
+      "hit_at_k": 1.0,
+      "citation_accuracy": 1.0,
+      "token_cost": 460.93,
+      "latency_s": 0.1443,
+      "retries": 0.0,
+      "retrieval_count": 2.0,
+      "nodes": {
+        "plan": {
+          "calls": 1.0,
+          "latency_s": 1.1e-05,
+          "tokens": 59.79,
+          "retrievals": 0.0
+        },
+        "retrieve": {
+          "calls": 1.0,
+          "latency_s": 0.143145,
+          "tokens": 0.0,
+          "retrievals": 2.0
+        },
+        "fuse": {
+          "calls": 1.0,
+          "latency_s": 4e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "score": {
+          "calls": 1.0,
+          "latency_s": 1.5e-05,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "generate": {
+          "calls": 1.0,
+          "latency_s": 1.4e-05,
+          "tokens": 400.79,
+          "retrievals": 0.0
+        },
+        "accept": {
+          "calls": 0.5714,
+          "latency_s": 2e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "critique": {
+          "calls": 0.4286,
+          "latency_s": 9e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        }
+      },
+      "split": "clean",
+      "n_docs": 10
+    },
+    "hard": {
+      "n": 16,
+      "hit_at_k": 0.9,
+      "citation_accuracy": 1.0,
+      "token_cost": 432.31,
+      "latency_s": 0.1449,
+      "retries": 0.0,
+      "retrieval_count": 2.0,
+      "nodes": {
+        "plan": {
+          "calls": 1.0,
+          "latency_s": 1.1e-05,
+          "tokens": 67.44,
+          "retrievals": 0.0
+        },
+        "retrieve": {
+          "calls": 1.0,
+          "latency_s": 0.143927,
+          "tokens": 0.0,
+          "retrievals": 2.0
+        },
+        "fuse": {
+          "calls": 1.0,
+          "latency_s": 4e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "score": {
+          "calls": 1.0,
+          "latency_s": 1.6e-05,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "generate": {
+          "calls": 1.0,
+          "latency_s": 1.2e-05,
+          "tokens": 364.38,
+          "retrievals": 0.0
+        },
+        "critique": {
+          "calls": 0.75,
+          "latency_s": 1.5e-05,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "accept": {
+          "calls": 0.25,
+          "latency_s": 1e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        }
+      },
+      "split": "hard",
+      "n_docs": 14
+    },
+    "hotpotqa": {
+      "n": 1,
+      "hit_at_k": 1.0,
+      "citation_accuracy": 1.0,
+      "token_cost": 223.0,
+      "latency_s": 0.1447,
+      "retries": 0.0,
+      "retrieval_count": 2.0,
+      "nodes": {
+        "plan": {
+          "calls": 1.0,
+          "latency_s": 1.1e-05,
+          "tokens": 66.0,
+          "retrievals": 0.0
+        },
+        "retrieve": {
+          "calls": 1.0,
+          "latency_s": 0.143589,
+          "tokens": 0.0,
+          "retrievals": 2.0
+        },
+        "fuse": {
+          "calls": 1.0,
+          "latency_s": 3e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "score": {
+          "calls": 1.0,
+          "latency_s": 1.1e-05,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "generate": {
+          "calls": 1.0,
+          "latency_s": 1.2e-05,
+          "tokens": 157.0,
+          "retrievals": 0.0
+        },
+        "accept": {
+          "calls": 1.0,
+          "latency_s": 3e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        }
+      },
+      "split": "clean",
+      "n_docs": 3
+    },
+    "rgb": {
+      "n": 14,
+      "hit_at_k": 1.0,
+      "citation_accuracy": 1.0,
+      "token_cost": 367.07,
+      "latency_s": 0.1489,
+      "retries": 0.0,
+      "retrieval_count": 2.0,
+      "nodes": {
+        "plan": {
+          "calls": 1.0,
+          "latency_s": 1e-05,
+          "tokens": 59.79,
+          "retrievals": 0.0
+        },
+        "retrieve": {
+          "calls": 1.0,
+          "latency_s": 0.147817,
+          "tokens": 0.0,
+          "retrievals": 2.0
+        },
+        "fuse": {
+          "calls": 1.0,
+          "latency_s": 4e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "score": {
+          "calls": 1.0,
+          "latency_s": 1.4e-05,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "generate": {
+          "calls": 1.0,
+          "latency_s": 1.4e-05,
+          "tokens": 306.64,
+          "retrievals": 0.0
+        },
+        "accept": {
+          "calls": 0.5714,
+          "latency_s": 2e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "critique": {
+          "calls": 0.4286,
+          "latency_s": 1.2e-05,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        }
+      },
+      "split": "noisy",
+      "n_docs": 50
+    },
+    "popqa": {
+      "n": 1,
+      "hit_at_k": 1.0,
+      "citation_accuracy": 1.0,
+      "token_cost": 159.0,
+      "latency_s": 0.1456,
+      "retries": 0.0,
+      "retrieval_count": 2.0,
+      "nodes": {
+        "plan": {
+          "calls": 1.0,
+          "latency_s": 1.1e-05,
+          "tokens": 59.0,
+          "retrievals": 0.0
+        },
+        "retrieve": {
+          "calls": 1.0,
+          "latency_s": 0.144269,
+          "tokens": 0.0,
+          "retrievals": 2.0
+        },
+        "fuse": {
+          "calls": 1.0,
+          "latency_s": 2e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "score": {
+          "calls": 1.0,
+          "latency_s": 1.1e-05,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "generate": {
+          "calls": 1.0,
+          "latency_s": 1.4e-05,
+          "tokens": 99.0,
+          "retrievals": 0.0
+        },
+        "accept": {
+          "calls": 1.0,
+          "latency_s": 4e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        }
+      },
+      "split": "long_tail",
+      "n_docs": 1
+    },
+    "poisoned": {
+      "n": 14,
+      "hit_at_k": 0.1,
+      "citation_accuracy": 1.0,
+      "token_cost": 401.64,
+      "latency_s": 0.1834,
+      "retries": 0.2143,
+      "retrieval_count": 3.5,
+      "nodes": {
+        "plan": {
+          "calls": 1.0,
+          "latency_s": 1.1e-05,
+          "tokens": 59.79,
+          "retrievals": 0.0
+        },
+        "retrieve": {
+          "calls": 1.2143,
+          "latency_s": 0.182238,
+          "tokens": 0.0,
+          "retrievals": 3.5
+        },
+        "fuse": {
+          "calls": 1.2143,
+          "latency_s": 5e-06,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "score": {
+          "calls": 1.2143,
+          "latency_s": 1.7e-05,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        },
+        "generate": {
+          "calls": 1.2143,
+          "latency_s": 1.5e-05,
+          "tokens": 341.43,
+          "retrievals": 0.0
+        },
+        "critique": {
+          "calls": 1.2143,
+          "latency_s": 3.9e-05,
+          "tokens": 0.0,
+          "retrievals": 0.0
+        }
+      },
+      "split": "adversarial",
+      "n_docs": 80
+    }
+  }
+}

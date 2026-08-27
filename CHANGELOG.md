@@ -9,17 +9,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Harder eval scenario (`--scenario hard`) with distractor chunks and
-  retrieval-hard / trap questions, plus a naive-baseline ablation
-  (`--naive-baseline`) that isolates the loop's contribution from the prompt.
+- **Gated self-correction** — a cheap retrieval-confidence score after fuse
+  skips critique/re-loop when top-k already covers the query (CRAG/FLARE-style
+  gating). `confidence_threshold: null` restores always-on critique.
+- **Grounded critic** — overlap + citation check against retrieved evidence,
+  not LLM self-reflection. Optional numeric conflict detection for
+  PoisonedRAG-style robustness (`robustness_check: true`).
+- **Per-node cost traces** on every `ask()`: latency, tokens, retrieval count,
+  estimated USD, broken down by graph node.
+- **Difficulty-graded eval adapters** (`evals/datasets/`): bundled/hard,
+  HotpotQA, 2WikiMultiHopQA, RGB noise-ratio, PopQA popularity buckets,
+  PoisonedRAG injection. Fixtures keep CI offline.
+- **`ragloop robustness-check`** — injects N poisoned docs and reports whether
+  the grounded critic caught them.
+- **Two CI agents, two jobs:** architecture review on every PR (`CLAUDE.md`
+  policy: bounded retries, per-node traces, no self-only critique) and a
+  separate eval harness that gates Hit@K / token-cost regressions against
+  `evals/baseline.json`. The harness imports ragloop as a library; it is not
+  a ragloop graph. Review posts one sticky, factual comment (no spam on
+  each commit).
 
 ### Changed
 
+- Harder eval scenario (`--scenario hard`) with distractor chunks and
+  retrieval-hard / trap questions, plus a naive-baseline ablation
+  (`--naive-baseline`) that isolates the loop's contribution from the prompt.
 - Benchmarks rewritten around an honest finding: with a modern instruction-tuned
   model, the self-correcting loop *ties* a one-shot baseline on quality (both
   decline ungrounded questions by default) at ~3× the cost. README claims
   tempered to match the evidence; the loop's value is documented as conditional
-  (weak models, noisy corpora, multi-hop).
+  (weak models, noisy corpora, multi-hop). Gated critique is the lever for
+  matching that quality near baseline cost.
 
 ### Fixed
 

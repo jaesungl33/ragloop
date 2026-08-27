@@ -14,7 +14,9 @@ class GraphState(TypedDict, total=False):
     subtasks: list[str]
     retrieved: list[dict[str, Any]]  # serialized Document dicts
     answer: str
-    grade: dict[str, Any]            # {"grounded": bool, "reason": str}
+    grade: dict[str, Any]            # {"grounded": bool, "reason": str, ...}
     feedback: str                    # critic note fed back into retrieval
     attempts: int
     max_attempts: int
+    retrieval_confidence: float
+    skip_critique: bool

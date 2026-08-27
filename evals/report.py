@@ -25,6 +25,8 @@ _METRICS = [
     ("context_recall",     "Context Recall",      True),
     ("latency_s",          "Avg Latency (s)",     False),
     ("token_cost",         "Avg Token Cost",      False),
+    ("retrieval_count",    "Avg Retrievals",      False),
+    ("estimated_usd",      "Est. USD / query",    False),
     ("retries",            "Avg Retries",         False),
 ]
 
@@ -109,7 +111,52 @@ def print_table(baseline: list[dict], ragloop: list[dict]) -> None:
         print(sep)
         print("  Hallucination resist. = fraction of unanswerable Qs correctly declined (↑ better)")
         print("  False-decline = fraction of answerable Qs wrongly declined (↓ better)")
+
+    skipped = [1.0 if r.get("critique_skipped") else 0.0 for r in ragloop]
+    if skipped:
+        print()
+        print(
+            f"  Critique skipped (gated): {sum(skipped) / len(skipped):.2f} "
+            f"of RagLoop queries never entered the critic/re-loop"
+        )
     print("  ▲ = improvement   ▼ = regression   (for cost metrics, lower is better)")
+    print()
+    _print_node_costs(ragloop)
+
+
+def _print_node_costs(ragloop: list[dict]) -> None:
+    """Average per-node breakdown across RagLoop queries (the '3× of what' table)."""
+    totals: dict[str, dict[str, float]] = {}
+    n = 0
+    for r in ragloop:
+        nodes = r.get("node_stats") or {}
+        if not nodes:
+            continue
+        n += 1
+        for name, stats in nodes.items():
+            acc = totals.setdefault(
+                name, {"calls": 0.0, "latency_s": 0.0, "tokens": 0.0, "retrievals": 0.0}
+            )
+            acc["calls"] += float(stats.get("calls") or 0)
+            acc["latency_s"] += float(stats.get("latency_s") or 0)
+            acc["tokens"] += float(stats.get("tokens") or 0)
+            acc["retrievals"] += float(stats.get("retrievals") or 0)
+    if not n:
+        return
+    print("Per-node cost (RagLoop averages)")
+    sep = "─" * 62
+    print(sep)
+    print(f"{'Node':<14} {'calls':>8} {'latency_s':>12} {'tokens':>10} {'retrievals':>12}")
+    print(sep)
+    order = ["plan", "retrieve", "fuse", "score", "generate", "critique", "accept"]
+    names = [x for x in order if x in totals] + [x for x in totals if x not in order]
+    for name in names:
+        acc = totals[name]
+        print(
+            f"{name:<14} {acc['calls']/n:8.2f} {acc['latency_s']/n:12.3f} "
+            f"{acc['tokens']/n:10.1f} {acc['retrievals']/n:12.2f}"
+        )
+    print(sep)
     print()
 
 

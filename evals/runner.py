@@ -27,6 +27,7 @@ import re
 import sys
 import time
 from pathlib import Path
+from typing import Any
 
 _ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(_ROOT))
@@ -35,7 +36,6 @@ sys.path.insert(0, str(_ROOT / "examples"))
 from ragloop import Deps, LLMProvider, RagLoop  # noqa: E402
 
 from .baseline import BaselineRAG, NaiveRAG  # noqa: E402
-from .corpus import DOCS, QUESTIONS  # noqa: E402
 
 _CITE_RE = re.compile(r"\[source:([^\]]+)\]")
 
@@ -55,6 +55,11 @@ class RunResult:
     latency_s: float
     token_cost: int
     retries: int
+    retrieval_count: int = 0
+    estimated_usd: float | None = None
+    retrieval_confidence: float | None = None
+    critique_skipped: bool | None = None
+    node_stats: dict | None = None
     faithfulness: float | None = None
     answer_relevancy: float | None = None
     context_precision: float | None = None
@@ -158,6 +163,11 @@ def run_pipeline(
             latency_s=latency,
             token_cost=tracing_llm.token_cost,
             retries=max(0, raw.get("attempts", 1) - 1),
+            retrieval_count=int((raw.get("trace") or {}).get("retrieval_count") or 0),
+            estimated_usd=(raw.get("trace") or {}).get("estimated_usd"),
+            retrieval_confidence=raw.get("retrieval_confidence"),
+            critique_skipped=raw.get("critique_skipped"),
+            node_stats=(raw.get("trace") or {}).get("nodes"),
         ))
     return results
 
@@ -279,12 +289,120 @@ def _build_llm(provider: str, model: str | None) -> LLMProvider:
 
 
 # ---------------------------------------------------------------------------
+# One dataset
+# ---------------------------------------------------------------------------
+
+def run_eval(
+    dataset_name: str,
+    *,
+    provider: str = "offline",
+    model: str | None = None,
+    judge: bool = False,
+    always_critique: bool = False,
+    confidence_threshold: float = 0.5,
+    robustness_check: bool = False,
+    naive_baseline: bool = False,
+    limit: int = 50,
+    noise_ratio: float = 0.8,
+    poisoned_n: int = 5,
+    bucket: str | None = None,
+) -> dict[str, Any]:
+    """Run baseline + RagLoop over one adapter. Returns scored result dicts.
+
+    This is a plain library function (imports ragloop; does not *use* the
+    ragloop graph as an orchestrator). The CLI and ``eval_harness`` both call it.
+    """
+    from .datasets import get_adapter  # noqa: PLC0415
+    from .metrics import score_deterministic  # noqa: PLC0415
+
+    adapter = get_adapter(
+        dataset_name,
+        offline=provider == "offline",
+        limit=limit,
+        noise_ratio=noise_ratio,
+        n_poison=poisoned_n,
+        bucket=bucket,
+    )
+    docs, questions = adapter.documents(), adapter.questions()
+
+    # --- shared retriever: real Chroma vector store, free local embeddings ---
+    from ragloop.retrieval.chroma_retriever import ChromaRetriever  # noqa: PLC0415
+
+    collection = f"ragloop_evals_{adapter.name}_{adapter.split}".replace(".", "_")
+    retriever = ChromaRetriever(collection=collection)
+    retriever.add(docs)
+    questions_by_text = {q["question"]: q for q in questions}
+    n_unans = sum(1 for q in questions if not q.get("answerable", True))
+    print(
+        f"[runner] dataset={adapter.name} split={adapter.split}: loaded {len(docs)} chunks, "
+        f"{len(questions)} questions ({n_unans} out-of-corpus) into Chroma"
+    )
+
+    inner_llm = _build_llm(provider, model)
+    tracing_llm = TracingLLM(inner_llm)
+
+    # --- baseline (grounded by default, or naive for the ablation) ---
+    baseline_cls = NaiveRAG if naive_baseline else BaselineRAG
+    baseline_pipeline = baseline_cls(retriever=retriever, llm=tracing_llm, k=5)
+    print(f"[runner] running baseline ({baseline_cls.__name__}) ...")
+    baseline_results = run_pipeline(
+        "baseline", baseline_pipeline.ask, questions, tracing_llm, retriever
+    )
+
+    robustness = robustness_check or adapter.split == "adversarial"
+    threshold = None if always_critique or robustness else confidence_threshold
+    loop = RagLoop(
+        Deps(
+            retriever=retriever,
+            llm=tracing_llm,
+            k=5,
+            confidence_threshold=threshold,
+            robustness_check=robustness,
+        ),
+        max_attempts=2,
+    )
+    print(
+        f"[runner] running ragloop "
+        f"(gate={threshold!r} robustness={robustness}) ..."
+    )
+    ragloop_results = run_pipeline(
+        "ragloop", loop.ask, questions, tracing_llm, retriever
+    )
+
+    print("[runner] scoring citation accuracy ...")
+    _score_citation_accuracy(baseline_results)
+    _score_citation_accuracy(ragloop_results)
+
+    if judge:
+        print("[runner] scoring with ragas (LLM judge) ...")
+        _score_with_ragas(baseline_results)
+        _score_with_ragas(ragloop_results)
+        print("[runner] scoring with deepeval ...")
+        _score_with_deepeval(baseline_results)
+        _score_with_deepeval(ragloop_results)
+
+    base_dicts = [dataclasses.asdict(r) for r in baseline_results]
+    rag_dicts = [dataclasses.asdict(r) for r in ragloop_results]
+    print("[runner] scoring deterministic metrics (recall@k, decline, similarity) ...")
+    score_deterministic(base_dicts, questions_by_text)
+    score_deterministic(rag_dicts, questions_by_text)
+
+    return {
+        "dataset": adapter.name,
+        "split": adapter.split,
+        "n_docs": len(docs),
+        "n_questions": len(questions),
+        "baseline": base_dicts,
+        "ragloop": rag_dicts,
+    }
+
+
+# ---------------------------------------------------------------------------
 # Entry point
 # ---------------------------------------------------------------------------
 
 def main() -> None:
     from . import report  # local import avoids any circular-import risk
-    from .metrics import score_deterministic  # noqa: PLC0415
 
     parser = argparse.ArgumentParser(description="Run ragloop evals")
     parser.add_argument(
@@ -306,9 +424,45 @@ def main() -> None:
     parser.add_argument(
         "--scenario",
         choices=["standard", "hard"],
-        default="standard",
-        help="'standard' = small clean corpus; 'hard' = adds distractors and "
-        "retrieval-hard / trap questions that stress the self-correction loop.",
+        default=None,
+        help="'standard' = bundled clean corpus; 'hard' = distractors + trap questions. "
+        "Deprecated alias for --dataset bundled|hard.",
+    )
+    parser.add_argument(
+        "--dataset",
+        default=None,
+        help="Eval adapter: bundled, hard, hotpotqa, 2wiki, rgb, popqa, poisoned. "
+        "Default: bundled (or --scenario).",
+    )
+    parser.add_argument("--limit", type=int, default=50, help="Cap HuggingFace datasets at N questions.")
+    parser.add_argument(
+        "--noise-ratio",
+        type=float,
+        default=0.8,
+        help="RGB adapter: fraction of the index that is distractor noise (default 0.8).",
+    )
+    parser.add_argument("--poisoned-n", type=int, default=5, help="PoisonedRAG: poisoned docs per question.")
+    parser.add_argument(
+        "--bucket",
+        choices=["head", "torso", "tail"],
+        default=None,
+        help="PopQA: keep only this popularity bucket.",
+    )
+    parser.add_argument(
+        "--always-critique",
+        action="store_true",
+        help="Disable confidence gating (always run the grounded critic). Ablation vs gated loop.",
+    )
+    parser.add_argument(
+        "--confidence-threshold",
+        type=float,
+        default=0.5,
+        help="Skip critique/re-loop when retrieval confidence >= this (ignored with --always-critique).",
+    )
+    parser.add_argument(
+        "--robustness-check",
+        action="store_true",
+        help="Enable conflict detection in the critic (on automatically for --dataset poisoned).",
     )
     parser.add_argument(
         "--naive-baseline",
@@ -318,69 +472,30 @@ def main() -> None:
     )
     args = parser.parse_args()
     provider = "offline" if args.offline else args.llm
+    dataset_name = args.dataset
+    if not dataset_name:
+        dataset_name = "hard" if args.scenario == "hard" else "bundled"
 
-    if args.scenario == "hard":
-        from .hard import HARD_DOCS as docs  # noqa: PLC0415
-        from .hard import HARD_QUESTIONS as questions  # noqa: PLC0415
-    else:
-        docs, questions = DOCS, QUESTIONS
-
-    # --- shared retriever: real Chroma vector store, free local embeddings ---
-    from ragloop.retrieval.chroma_retriever import ChromaRetriever  # noqa: PLC0415
-
-    retriever = ChromaRetriever(collection=f"ragloop_evals_{args.scenario}")
-    retriever.add(docs)
-    questions_by_text = {q["question"]: q for q in questions}
-    n_unans = sum(1 for q in questions if not q.get("answerable", True))
-    print(
-        f"[runner] scenario={args.scenario}: loaded {len(docs)} chunks, "
-        f"{len(questions)} questions ({n_unans} out-of-corpus) into Chroma"
+    bundle = run_eval(
+        dataset_name,
+        provider=provider,
+        model=args.model,
+        judge=args.judge,
+        always_critique=args.always_critique,
+        confidence_threshold=args.confidence_threshold,
+        robustness_check=args.robustness_check,
+        naive_baseline=args.naive_baseline,
+        limit=args.limit,
+        noise_ratio=args.noise_ratio,
+        poisoned_n=args.poisoned_n,
+        bucket=args.bucket,
     )
+    base_dicts = bundle["baseline"]
+    rag_dicts = bundle["ragloop"]
 
-    inner_llm = _build_llm(provider, args.model)
-    tracing_llm = TracingLLM(inner_llm)
-
-    # --- baseline (grounded by default, or naive for the ablation) ---
-    baseline_cls = NaiveRAG if args.naive_baseline else BaselineRAG
-    baseline_pipeline = baseline_cls(retriever=retriever, llm=tracing_llm, k=5)
-    print(f"[runner] running baseline ({baseline_cls.__name__}) ...")
-    baseline_results = run_pipeline(
-        "baseline", baseline_pipeline.ask, questions, tracing_llm, retriever
-    )
-
-    # --- ragloop ---
-    loop = RagLoop(Deps(retriever=retriever, llm=tracing_llm, k=5), max_attempts=2)
-    print("[runner] running ragloop ...")
-    ragloop_results = run_pipeline(
-        "ragloop", loop.ask, questions, tracing_llm, retriever
-    )
-
-    # --- scoring (deterministic: always, no API cost) ---
-    print("[runner] scoring citation accuracy ...")
-    _score_citation_accuracy(baseline_results)
-    _score_citation_accuracy(ragloop_results)
-
-    if args.judge:
-        print("[runner] scoring with ragas (LLM judge) ...")
-        _score_with_ragas(baseline_results)
-        _score_with_ragas(ragloop_results)
-        print("[runner] scoring with deepeval ...")
-        _score_with_deepeval(baseline_results)
-        _score_with_deepeval(ragloop_results)
-
-    # --- to dicts, then deterministic label-based metrics ---
-    base_dicts = [dataclasses.asdict(r) for r in baseline_results]
-    rag_dicts = [dataclasses.asdict(r) for r in ragloop_results]
-    print("[runner] scoring deterministic metrics (recall@k, decline, similarity) ...")
-    score_deterministic(base_dicts, questions_by_text)
-    score_deterministic(rag_dicts, questions_by_text)
-
-    # --- persist ---
     out_path = Path(__file__).parent / "results.json"
     out_path.write_text(json.dumps(base_dicts + rag_dicts, indent=2))
     print(f"[runner] results written to {out_path}")
-
-    # --- report ---
     report.print_table(base_dicts, rag_dicts)
 
 
