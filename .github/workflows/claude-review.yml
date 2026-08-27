@@ -61,9 +61,13 @@ jobs:
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}
 
-            Read CLAUDE.md first. It is the review policy.
+            Do this in order, then stop:
+            1. Read CLAUDE.md (review policy).
+            2. Run `gh pr diff ${{ github.event.pull_request.number }}` once.
+            3. Post exactly one comment:
+               `gh pr comment ${{ github.event.pull_request.number }} --body "..."`
 
-            Review only the PR diff against that policy. Flag:
+            Flag only:
             - unbounded critique/retry loops (no max-iteration guard)
             - new graph nodes without cost/latency instrumentation
             - retrieval or HTTP clients with no timeout
@@ -71,22 +75,20 @@ jobs:
             - engine importing a concrete LLM or retriever backend
             - tests that need network or an API key
 
-            Use `gh pr diff` / `gh pr view`. Do not run eval_harness.py.
+            Do not run eval_harness.py. Do not read the whole tree.
+            Do not retry a denied tool. Do not use inline comments unless a
+            specific line breaks an invariant.
 
-            Post one sticky summary with `gh pr comment`.
-            For a specific line, use mcp__github_inline_comment__create_inline_comment
-            (omit confirmed so probe comments are filtered).
-
-            If nothing is flagged, the sticky comment is exactly:
+            If nothing is flagged, the comment body is exactly:
             Architecture review: no CLAUDE.md invariant breaks.
 
-            Comment format when there are findings:
+            Otherwise:
             ## Architecture review
             ### Blockers
             - `path:line` — invariant and why this breaks it
             ### Follow-ups
             - optional, only if a real risk remains after merge
           claude_args: |
-            --max-turns 8
-            --allowedTools "Read,Grep,Glob,mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*)"
+            --max-turns 20
+            --allowedTools "Read,Grep,Glob,mcp__github_inline_comment__create_inline_comment,Bash(gh pr:*)"
             --append-system-prompt "You are a senior engineer. Reviews are factual and terse. No jokes, slang, emojis, praise, or filler. Flag only CLAUDE.md invariant breaks. Do not edit files or push commits."
